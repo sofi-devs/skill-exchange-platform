@@ -1,6 +1,14 @@
 const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
+const morgan = require('morgan');
+const path = require('path');
+
+const logger = require('./utils/logger');
+const { apiLimiter } = require('./middleware/rateLimiter');
+const { notFound, errorHandler } = require('./middleware/errorHandler');
+
+const authRoutes = require('./routes/authRoutes');
 
 const app = express();
 
@@ -9,8 +17,19 @@ app.use(cors({ origin: process.env.CLIENT_URL || '*', credentials: true }));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
+// HTTP request logging piped into winston (meaningful request logging).
+app.use(morgan('combined', { stream: { write: (msg) => logger.info(msg.trim()) } }));
+
+app.use('/api', apiLimiter);
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', service: 'skillswap-api', time: new Date().toISOString() });
 });
+
+app.use('/api/auth', authRoutes);
+
+app.use(notFound);
+app.use(errorHandler);
 
 module.exports = app;

@@ -11,6 +11,8 @@ const { notFound, errorHandler } = require('./middleware/errorHandler');
 const authRoutes = require('./routes/authRoutes');
 const userRoutes = require('./routes/userRoutes');
 const skillRoutes = require('./routes/skillRoutes');
+const bookingRoutes = require('./routes/bookingRoutes');
+const creditRoutes = require('./routes/creditRoutes');
 
 const app = express();
 
@@ -32,6 +34,8 @@ app.get('/api/health', (req, res) => {
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/skills', skillRoutes);
+app.use('/api/bookings', bookingRoutes);
+app.use('/api/credits', creditRoutes);
 
 app.use(notFound);
 app.use(errorHandler);

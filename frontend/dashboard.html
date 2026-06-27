@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Dashboard — SkillSwap</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@600;700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+<div id="navbar-root"></div>
+
+<div class="app-shell">
+  <div class="container">
+    <div class="page-header">
+      <h1 id="welcome-heading">Welcome back</h1>
+      <p>Here's what's happening with your swaps.</p>
+    </div>
+
+    <div class="grid grid-3" style="margin-bottom:28px">
+      <div class="card">
+        <div class="form-hint">CREDIT BALANCE</div>
+        <h2 style="font-family:var(--font-mono); font-size:2rem; margin:6px 0 0" id="stat-credits">—</h2>
+      </div>
+      <div class="card">
+        <div class="form-hint">SKILLS YOU TEACH</div>
+        <h2 style="font-size:2rem; margin:6px 0 0" id="stat-offered">—</h2>
+      </div>
+      <div class="card">
+        <div class="form-hint">UPCOMING SESSIONS</div>
+        <h2 style="font-size:2rem; margin:6px 0 0" id="stat-upcoming">—</h2>
+      </div>
+    </div>
+
+    <div class="grid grid-2">
+      <div class="card">
+        <h3>Your teaching board</h3>
+        <div id="offered-list"><p class="form-hint">Loading…</p></div>
+        <a href="profile.html" class="btn btn-outline btn-sm" style="margin-top:14px">Manage skills</a>
+      </div>
+      <div class="card">
+        <h3>What you want to learn</h3>
+        <div id="wanted-list"><p class="form-hint">Loading…</p></div>
+        <a href="browse.html" class="btn btn-outline btn-sm" style="margin-top:14px">Find a teacher</a>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:20px">
+      <h3>Next up</h3>
+      <div id="upcoming-list"><p class="form-hint">Loading…</p></div>
+      <a href="bookings.html" class="btn btn-outline btn-sm" style="margin-top:14px">View all sessions</a>
+    </div>
+  </div>
+</div>
+
+<script src="js/api.js"></script>
+<script src="js/nav.js"></script>
+<script>
+  Auth.requireLogin();
+  renderNavbar('dashboard');
+
+  function skillPill(s) {
+    return `<span class="tag" style="margin:4px 6px 0 0; display:inline-block">${s.name}</span>`;
+  }
+
+  async function load() {
+    const user = Auth.getUser();
+    document.getElementById('welcome-heading').textContent = `Welcome back, ${user.name.split(' ')[0]}`;
+
+    try {
+      const { user: freshUser, skillsOffered, skillsWanted } = await Api.getProfile();
+      Auth.setSession({ user: freshUser });
+      document.getElementById('stat-credits').textContent = freshUser.credits;
+      document.getElementById('stat-offered').textContent = skillsOffered.length;
+
+      document.getElementById('offered-list').innerHTML = skillsOffered.length
+        ? skillsOffered.map(skillPill).join('')
+        : '<p class="form-hint">You haven\'t added any skills to teach yet.</p>';
+
+      document.getElementById('wanted-list').innerHTML = skillsWanted.length
+        ? skillsWanted.map(skillPill).join('')
+        : '<p class="form-hint">Add something you\'d like to learn.</p>';
+
+      refreshNavCredits();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+
+    try {
+      const { bookings } = await Api.myBookings();
+      const upcoming = bookings.filter((b) => ['pending', 'confirmed'].includes(b.status));
+      document.getElementById('stat-upcoming').textContent = upcoming.length;
+
+      document.getElementById('upcoming-list').innerHTML = upcoming.length
+        ? upcoming.slice(0, 4).map((b) => `
+          <div style="display:flex; justify-content:space-between; align-items:center; padding:12px 0; border-bottom:1px solid var(--line)">
+            <div>
+              <strong>${b.skill_name}</strong>
+              <div class="form-hint">with ${b.teacher_name === user.name ? b.student_name : b.teacher_name} · ${new Date(b.scheduled_at).toLocaleString()}</div>
+            </div>
+            <span class="badge badge-${b.status}">${b.status}</span>
+          </div>`).join('')
+        : '<p class="empty-state">Nothing booked yet — <a href="browse.html">find a teacher</a> to get started.</p>';
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  load();
+</script>
+</body>
+</html>

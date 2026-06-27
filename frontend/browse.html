@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Browse Skills — SkillSwap</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@600;700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+<div id="navbar-root"></div>
+
+<div class="app-shell">
+  <div class="container">
+    <div class="page-header">
+      <h1>Browse the board</h1>
+      <p>Search by skill, category, or teacher name.</p>
+    </div>
+
+    <div class="card" style="margin-bottom:24px">
+      <form id="search-form" style="display:flex; gap:10px">
+        <input type="text" id="search-input" placeholder="Try “Photoshop”, “Java”, or “Design”" />
+        <button class="btn btn-primary" type="submit">Search</button>
+      </form>
+      <div class="skill-tags" id="quick-tags" style="margin-top:16px"></div>
+    </div>
+
+    <div id="results" class="grid grid-2"></div>
+  </div>
+</div>
+
+<!-- Booking modal -->
+<div id="booking-modal" style="display:none; position:fixed; inset:0; background:rgba(20,40,29,.55); align-items:center; justify-content:center; z-index:200">
+  <div class="card" style="max-width:440px; width:92%">
+    <h3 id="modal-title">Book a session</h3>
+    <form id="booking-form">
+      <input type="hidden" id="modal-teacher-id" />
+      <input type="hidden" id="modal-skill-id" />
+      <div class="form-group">
+        <label for="modal-datetime">Date &amp; time</label>
+        <input type="datetime-local" id="modal-datetime" required />
+      </div>
+      <div class="form-group">
+        <label for="modal-duration">Duration (minutes)</label>
+        <input type="number" id="modal-duration" value="60" min="15" step="15" required />
+      </div>
+      <div class="form-group">
+        <label for="modal-credits">Credits to offer</label>
+        <input type="number" id="modal-credits" value="1" min="1" required />
+      </div>
+      <div class="form-group">
+        <label for="modal-notes">Notes for your teacher (optional)</label>
+        <textarea id="modal-notes" rows="2" placeholder="What would you like to focus on?"></textarea>
+      </div>
+      <div style="display:flex; gap:10px">
+        <button type="button" class="btn btn-outline btn-block" id="modal-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary btn-block">Request session</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="js/api.js"></script>
+<script src="js/nav.js"></script>
+<script>
+  Auth.requireLogin();
+  renderNavbar('browse');
+  refreshNavCredits();
+
+  const resultsEl = document.getElementById('results');
+  const currentUser = Auth.getUser();
+
+  function teacherCard(t) {
+    const stars = '★'.repeat(Math.round(t.avg_rating)) + '☆'.repeat(5 - Math.round(t.avg_rating));
+    return `
+      <div class="card">
+        <div style="display:flex; gap:14px; align-items:center">
+          <div class="avatar avatar-fallback" style="display:flex">${initials(t.teacher_name || t.name)}</div>
+          <div>
+            <strong>${t.teacher_name || t.name}</strong>
+            <div class="stars">${stars} <span class="form-hint" style="display:inline">(${t.review_count || 0})</span></div>
+          </div>
+        </div>
+        <p style="margin:14px 0 6px">${t.bio ? t.bio.slice(0, 110) : 'No bio yet.'}</p>
+        <span class="tag">${t.skill_name || t.name}</span>
+        <div style="margin-top:16px">
+          <button class="btn btn-primary btn-sm book-btn"
+            data-teacher-id="${t.user_id || t.id}"
+            data-skill-id="${t.skill_id}"
+            data-teacher-name="${t.teacher_name || t.name}"
+            data-skill-name="${t.skill_name || t.name}">
+            Book session
+          </button>
+        </div>
+      </div>`;
+  }
+
+  function renderResults(list) {
+    const filtered = list.filter((t) => (t.user_id || t.id) !== currentUser.id);
+    resultsEl.innerHTML = filtered.length
+      ? filtered.map(teacherCard).join('')
+      : '<div class="empty-state">No teachers found. Try a different search.</div>';
+
+    document.querySelectorAll('.book-btn').forEach((btn) => {
+      btn.addEventListener('click', () => openModal(btn.dataset));
+    });
+  }
+
+  async function search(q) {
+    resultsEl.innerHTML = '<p class="form-hint">Searching…</p>';
+    try {
+      const { results } = await Api.searchTeachers(q);
+      renderResults(results);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  document.getElementById('search-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    search(document.getElementById('search-input').value.trim());
+  });
+
+  async function loadQuickTags() {
+    try {
+      const { skills } = await Api.listSkills();
+      const top = skills.slice(0, 10);
+      document.getElementById('quick-tags').innerHTML = top.map(
+        (s) => `<span class="tag" style="cursor:pointer" data-name="${s.name}">${s.name}</span>`
+      ).join('');
+      document.querySelectorAll('#quick-tags .tag').forEach((tag) => {
+        tag.addEventListener('click', () => {
+          document.getElementById('search-input').value = tag.dataset.name;
+          search(tag.dataset.name);
+        });
+      });
+    } catch (err) { /* silent */ }
+  }
+
+  // ---- Booking modal ----
+  const modal = document.getElementById('booking-modal');
+  function openModal(data) {
+    document.getElementById('modal-title').textContent = `Book ${data.skillName} with ${data.teacherName}`;
+    document.getElementById('modal-teacher-id').value = data.teacherId;
+    document.getElementById('modal-skill-id').value = data.skillId;
+    modal.style.display = 'flex';
+  }
+  document.getElementById('modal-cancel').addEventListener('click', () => modal.style.display = 'none');
+
+  document.getElementById('booking-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await Api.createBooking({
+        teacherId: Number(document.getElementById('modal-teacher-id').value),
+        skillId: Number(document.getElementById('modal-skill-id').value),
+        scheduledAt: new Date(document.getElementById('modal-datetime').value).toISOString(),
+        durationMinutes: Number(document.getElementById('modal-duration').value),
+        creditsAmount: Number(document.getElementById('modal-credits').value),
+        notes: document.getElementById('modal-notes').value.trim(),
+      });
+      modal.style.display = 'none';
+      showToast('Session requested! Track it on the My Sessions page.');
+      refreshNavCredits();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  loadQuickTags();
+  resultsEl.innerHTML = '<div class="empty-state">Search for a skill above to see who\'s teaching it.</div>';
+</script>
+</body>
+</html>

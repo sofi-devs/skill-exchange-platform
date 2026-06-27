@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>My Sessions — SkillSwap</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@600;700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+<div id="navbar-root"></div>
+
+<div class="app-shell">
+  <div class="container">
+    <div class="page-header">
+      <h1>My sessions</h1>
+      <p>Everything you're teaching and everything you're learning, in one place.</p>
+    </div>
+    <div id="bookings-list"></div>
+  </div>
+</div>
+
+<!-- Review modal -->
+<div id="review-modal" style="display:none; position:fixed; inset:0; background:rgba(20,40,29,.55); align-items:center; justify-content:center; z-index:200">
+  <div class="card" style="max-width:420px; width:92%">
+    <h3>Leave a review</h3>
+    <form id="review-form">
+      <input type="hidden" id="review-booking-id" />
+      <div class="form-group">
+        <label for="review-rating">Rating</label>
+        <select id="review-rating" required>
+          <option value="5">★★★★★ — Excellent</option>
+          <option value="4">★★★★☆ — Great</option>
+          <option value="3">★★★☆☆ — Good</option>
+          <option value="2">★★☆☆☆ — Okay</option>
+          <option value="1">★☆☆☆☆ — Poor</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label for="review-comment">Comment (optional)</label>
+        <textarea id="review-comment" rows="3" placeholder="How was the session?"></textarea>
+      </div>
+      <div style="display:flex; gap:10px">
+        <button type="button" class="btn btn-outline btn-block" id="review-cancel">Cancel</button>
+        <button type="submit" class="btn btn-primary btn-block">Submit review</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script src="js/api.js"></script>
+<script src="js/nav.js"></script>
+<script>
+  Auth.requireLogin();
+  renderNavbar('bookings');
+  refreshNavCredits();
+  const user = Auth.getUser();
+  const listEl = document.getElementById('bookings-list');
+
+  function actionsFor(b) {
+    const isTeacher = Number(b.teacher_id) === Number(user.id);
+    const buttons = [];
+    if (isTeacher && b.status === 'pending') {
+      buttons.push(`<button class="btn btn-primary btn-sm" data-action="confirm" data-id="${b.id}">Confirm</button>`);
+      buttons.push(`<button class="btn btn-outline btn-sm" data-action="decline" data-id="${b.id}">Decline</button>`);
+    }
+    if (b.status === 'confirmed') {
+      buttons.push(`<button class="btn btn-primary btn-sm" data-action="complete" data-id="${b.id}">Mark complete</button>`);
+      buttons.push(`<button class="btn btn-outline btn-sm" data-action="cancel" data-id="${b.id}">Cancel</button>`);
+    }
+    if (b.status === 'pending' && !isTeacher) {
+      buttons.push(`<button class="btn btn-outline btn-sm" data-action="cancel" data-id="${b.id}">Cancel request</button>`);
+    }
+    if (b.status === 'completed') {
+      buttons.push(`<button class="btn btn-outline btn-sm" data-action="review" data-id="${b.id}">Leave a review</button>`);
+    }
+    return buttons.join('');
+  }
+
+  function bookingRow(b) {
+    const isTeacher = Number(b.teacher_id) === Number(user.id);
+    const counterpart = isTeacher ? b.student_name : b.teacher_name;
+    const role = isTeacher ? 'Teaching' : 'Learning';
+    return `
+      <div class="card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px">
+        <div>
+          <span class="badge badge-${b.status}">${b.status}</span>
+          <h3 style="margin:8px 0 2px">${b.skill_name}</h3>
+          <div class="form-hint">${role} · with ${counterpart} · ${new Date(b.scheduled_at).toLocaleString()} · ${b.credits_amount} credit(s)</div>
+        </div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap">${actionsFor(b)}</div>
+      </div>`;
+  }
+
+  async function load() {
+    try {
+      const { bookings } = await Api.myBookings();
+      listEl.innerHTML = bookings.length
+        ? bookings.map(bookingRow).join('')
+        : '<div class="empty-state">No sessions yet. <a href="browse.html">Find a teacher</a> to book your first one.</div>';
+      wireActions();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  function wireActions() {
+    document.querySelectorAll('[data-action]').forEach((btn) => {
+      btn.addEventListener('click', () => handleAction(btn.dataset.action, btn.dataset.id));
+    });
+  }
+
+  async function handleAction(action, id) {
+    try {
+      if (action === 'confirm') await Api.respondBooking(id, 'confirm');
+      else if (action === 'decline') await Api.respondBooking(id, 'decline');
+      else if (action === 'complete') await Api.completeBooking(id);
+      else if (action === 'cancel') await Api.cancelBooking(id);
+      else if (action === 'review') return openReviewModal(id);
+
+      showToast('Updated successfully.');
+      refreshNavCredits();
+      load();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  }
+
+  const reviewModal = document.getElementById('review-modal');
+  function openReviewModal(bookingId) {
+    document.getElementById('review-booking-id').value = bookingId;
+    reviewModal.style.display = 'flex';
+  }
+  document.getElementById('review-cancel').addEventListener('click', () => reviewModal.style.display = 'none');
+
+  document.getElementById('review-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await Api.createReview({
+        bookingId: Number(document.getElementById('review-booking-id').value),
+        rating: Number(document.getElementById('review-rating').value),
+        comment: document.getElementById('review-comment').value.trim(),
+      });
+      reviewModal.style.display = 'none';
+      showToast('Thanks for the feedback!');
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  });
+
+  load();
+</script>
+</body>
+</html>

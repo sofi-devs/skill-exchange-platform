@@ -13,6 +13,9 @@ function renderNavbar(active) {
     { href: 'bookings.html', label: 'My Sessions', key: 'bookings' },
     { href: 'profile.html', label: 'Profile', key: 'profile' },
   ];
+  if (user && user.role === 'admin') {
+    links.push({ href: 'admin.html', label: 'Admin', key: 'admin' });
+  }
 
   root.innerHTML = `
     <nav class="navbar">
